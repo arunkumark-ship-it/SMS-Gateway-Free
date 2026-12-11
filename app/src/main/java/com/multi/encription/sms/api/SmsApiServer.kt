@@ -11,6 +11,7 @@ import com.multi.encription.sms.utils.ConfigManager
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -284,51 +285,46 @@ class SmsApiServer(
             }
 
             runBlocking {
-                val allSms = smsDao.getAllSms()
-                // Note: For simplicity, we're getting all and filtering in memory
-                // In production, you'd want to implement proper database queries with pagination
+                // Take a single snapshot of the table. A Room Flow never completes,
+                // so collecting it would leave the HTTP request hanging forever.
+                val smsList = smsDao.getAllSms().first()
 
-                var result: Response? = null
-                allSms.collect { smsList ->
-                    var filteredList = smsList
+                var filteredList = smsList
 
-                    // Apply filters
-                    if (!status.isNullOrBlank()) {
-                        filteredList = filteredList.filter { it.status.name.equals(status, true) }
-                    }
-                    if (!phoneNumber.isNullOrBlank()) {
-                        filteredList = filteredList.filter { it.phoneNumber.contains(phoneNumber, true) }
-                    }
+                // Apply filters
+                if (!status.isNullOrBlank()) {
+                    filteredList = filteredList.filter { it.status.name.equals(status, true) }
+                }
+                if (!phoneNumber.isNullOrBlank()) {
+                    filteredList = filteredList.filter { it.phoneNumber.contains(phoneNumber, true) }
+                }
 
-                    // Apply pagination
-                    val paginatedList = filteredList.drop(offset).take(limit)
+                // Apply pagination
+                val paginatedList = filteredList.drop(offset.coerceAtLeast(0)).take(limit.coerceAtLeast(0))
 
-                    val history = paginatedList.map { sms ->
-                        SmsStatusResponse(
-                            success = true,
-                            smsId = sms.id,
-                            requestId = sms.requestId,
-                            phoneNumber = sms.phoneNumber,
-                            message = sms.message,
-                            status = sms.status.name,
-                            timestamp = sms.timestamp,
-                            deliveryTimestamp = sms.deliveryTimestamp,
-                            errorMessage = sms.errorMessage
-                        )
-                    }
-
-                    result = createJsonResponse(
-                        mapOf(
-                            "success" to true,
-                            "data" to history,
-                            "total_count" to filteredList.size,
-                            "limit" to limit,
-                            "offset" to offset
-                        )
+                val history = paginatedList.map { sms ->
+                    SmsStatusResponse(
+                        success = true,
+                        smsId = sms.id,
+                        requestId = sms.requestId,
+                        phoneNumber = sms.phoneNumber,
+                        message = sms.message,
+                        status = sms.status.name,
+                        timestamp = sms.timestamp,
+                        deliveryTimestamp = sms.deliveryTimestamp,
+                        errorMessage = sms.errorMessage
                     )
                 }
 
-                result ?: createJsonResponse(mapOf("success" to true, "data" to emptyList<Any>()))
+                createJsonResponse(
+                    mapOf(
+                        "success" to true,
+                        "data" to history,
+                        "total_count" to filteredList.size,
+                        "limit" to limit,
+                        "offset" to offset
+                    )
+                )
             }
 
         } catch (e: Exception) {
