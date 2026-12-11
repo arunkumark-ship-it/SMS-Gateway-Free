@@ -116,6 +116,8 @@ class SmsManager(private val context: Context) {
     
     private fun createSentIntent(smsId: Long): PendingIntent {
         val intent = Intent(SMS_SENT_ACTION).apply {
+            // Explicit broadcast: implicit broadcasts to manifest receivers are dropped on Android 8+
+            setPackage(context.packageName)
             putExtra(EXTRA_SMS_ID, smsId)
         }
         return PendingIntent.getBroadcast(
@@ -128,6 +130,8 @@ class SmsManager(private val context: Context) {
     
     private fun createDeliveredIntent(smsId: Long): PendingIntent {
         val intent = Intent(SMS_DELIVERED_ACTION).apply {
+            // Explicit broadcast: implicit broadcasts to manifest receivers are dropped on Android 8+
+            setPackage(context.packageName)
             putExtra(EXTRA_SMS_ID, smsId)
         }
         return PendingIntent.getBroadcast(
